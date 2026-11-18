@@ -1,0 +1,6 @@
+{
+    "name": "worktrees",
+    "version": "0.1.0",
+    "description": "A pane of the repository's git worktrees: each one's changes, conflicts, pull request, CI, dev server and the Claude sessions working in it",
+    "types": "./types/index.d.ts"
+}
