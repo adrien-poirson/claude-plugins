@@ -122,3 +122,34 @@ describe('with a config', () => {
         await ui.unmount();
     });
 });
+
+describe('a linked folder that no longer fits', () => {
+    const { config } = parseConfig(
+        JSON.stringify({ link: [{ path: 'node_modules', dependsOn: ['package.json', 'yarn.lock'], install: 'yarn install' }] })
+    );
+    const stale = { ...worktree, staleLinks: [{ path: 'node_modules', files: ['package.json', 'yarn.lock'] }] };
+
+    test('says so, and offers to install its own', async ($, on) => {
+        const ui = await mount($, on, { repo: '/repo', base: 'main', worktrees: [stale], overlaps: [], services: [], config });
+        const warning = await ui.find({ type: 'Text', text: /package.json, yarn.lock differ from the main checkout's/ });
+        expect(warning?.text).toContain("node_modules is the main checkout's");
+        expect(await ui.find({ type: 'Button', text: 'Install its own node_modules' })).toBeDefined();
+        await ui.unmount();
+    });
+
+    test('without an install command, only warns', async ($, on) => {
+        const { config: plain } = parseConfig(
+            JSON.stringify({ link: [{ path: 'node_modules', dependsOn: ['package.json'] }] })
+        );
+        const ui = await mount($, on, { repo: '/repo', base: 'main', worktrees: [stale], overlaps: [], services: [], config: plain });
+        expect(await ui.find({ type: 'Text', text: /differ from the main checkout's/ })).toBeDefined();
+        expect(await ui.find({ type: 'Button', text: 'Install its own node_modules' })).toBeUndefined();
+        await ui.unmount();
+    });
+
+    test('a link that still fits says nothing', async ($, on) => {
+        const ui = await mount($, on, { repo: '/repo', base: 'main', worktrees: [worktree], overlaps: [], services: [], config });
+        expect(await ui.find({ type: 'Text', text: /differ from the main checkout's/ })).toBeUndefined();
+        await ui.unmount();
+    });
+});

@@ -29,6 +29,9 @@ export type Worktree = {
     // The files its commits would conflict on, merged into the base branch
     // now.
     conflictsWithBase: string[];
+    // The config's links that no longer fit it: still the main checkout's,
+    // while the files they depend on differ (see Link in config.ts).
+    staleLinks?: { path: string; files: string[] }[];
 };
 
 // Two worktrees changing the same files: whether their commits would

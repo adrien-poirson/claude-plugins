@@ -35,6 +35,20 @@ export type Server = {
     portRange: [number, number];
 };
 
+// A path linked from the main checkout into each new worktree. With
+// `dependsOn`, the pane warns when a worktree's copies of those files
+// differ from the main checkout's (its packages changed, say), as the
+// linked folder then no longer matches it; with `install`, it offers to
+// replace the link with the worktree's own copy.
+export type Link = {
+    path: string;
+    // Files whose difference means the link no longer fits, such as
+    // package.json and the lockfile.
+    dependsOn: string[];
+    // Run in the worktree, through the login shell, once the link is gone.
+    install?: string;
+};
+
 export type Config = {
     // The branch work merges into. Undefined: the remote's default branch
     // (origin/HEAD), else the main checkout's own branch.
@@ -48,8 +62,9 @@ export type Config = {
     server?: Server;
     services: Service[];
     // Folders or files linked from the main checkout into a new worktree
-    // (node_modules, say), so it needs no install of its own.
-    link: string[];
+    // (node_modules, say), so it needs no install of its own. Given as a
+    // plain path, or as a Link to be told when it stops fitting.
+    link: Link[];
     // What a Claude agent runs to check a merge it resolved: shell commands,
     // or one sentence of instructions.
     checks: string[] | string;
@@ -164,8 +179,26 @@ export const parseConfig = (text: string | undefined) => {
         } else wrong('services', 'a list of { "name", "port", and optionally "start", "stop" }');
     }
     if (link !== undefined) {
-        if (isTextList(link) && link.every(isInside)) config.link = link;
-        else wrong('link', 'a list of paths inside the repository');
+        const isLink = (one: unknown) =>
+            (isText(one) && isInside(one)) ||
+            (isObject(one) &&
+                isText(one.path) &&
+                isInside(one.path) &&
+                (one.dependsOn === undefined || (isTextList(one.dependsOn) && one.dependsOn.every(isInside))) &&
+                (one.install === undefined || isText(one.install)));
+        if (Array.isArray(link) && link.every(isLink)) {
+            config.link = link.map((one) =>
+                typeof one === 'string'
+                    ? { path: one, dependsOn: [] }
+                    : {
+                          path: one.path as string,
+                          dependsOn: (one.dependsOn as string[] | undefined) ?? [],
+                          install: one.install as string | undefined,
+                      }
+            );
+        } else {
+            wrong('link', 'a list of paths inside the repository, or of { "path", "dependsOn", "install" }');
+        }
     }
     if (checks !== undefined) {
         if (isText(checks) || isTextList(checks)) config.checks = checks;

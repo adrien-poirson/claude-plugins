@@ -43,7 +43,10 @@ describe('a full config', () => {
                     portRange: [3100, 3150],
                 },
                 services: [{ name: 'Postgres', port: 5432, start: 'docker compose up -d db' }],
-                link: ['node_modules', 'vendor/bundle'],
+                link: [
+                    'vendor/bundle',
+                    { path: 'node_modules', dependsOn: ['package.json', 'package-lock.json'], install: 'npm ci' },
+                ],
                 checks: ['npm run typecheck', 'npm test'],
                 editor: 'cursor',
                 editorName: 'Cursor',
@@ -63,7 +66,10 @@ describe('a full config', () => {
         expect(config.services).toEqual([
             { name: 'Postgres', port: 5432, start: 'docker compose up -d db', stop: undefined },
         ]);
-        expect(config.link).toEqual(['node_modules', 'vendor/bundle']);
+        expect(config.link).toEqual([
+            { path: 'vendor/bundle', dependsOn: [] },
+            { path: 'node_modules', dependsOn: ['package.json', 'package-lock.json'], install: 'npm ci' },
+        ]);
         expect(config.editor).toBe('cursor');
         expect(config.editorName).toBe('Cursor');
     });
@@ -82,6 +88,14 @@ describe('a full config', () => {
 });
 
 describe('a config with mistakes', () => {
+    test('a link reaching outside the repository, or with a wrong install, is refused', async () => {
+        for (const link of [[{ path: 'node_modules', dependsOn: ['../package.json'] }], [{ path: 'node_modules', install: 7 }], [{ dependsOn: [] }]]) {
+            const { config, problems } = parseConfig(JSON.stringify({ link }));
+            expect(config.link).toEqual([]);
+            expect(problems.length).toBe(1);
+        }
+    });
+
     test('JSON that does not parse is the defaults, and says so', async () => {
         const { config, problems } = parseConfig('{ "baseBranch": ');
         expect(config).toEqual(defaults());

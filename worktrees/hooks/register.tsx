@@ -22,7 +22,7 @@ import {
     slug,
     withPort,
 } from './config';
-import type { Config, Service } from './config';
+import type { Config, Link, Service } from './config';
 
 // A pane of the repository's git worktrees, for working on several
 // branches at once, with several Claude sessions: each worktree's dev
@@ -346,6 +346,7 @@ const readOverview = async ($: $): Promise<Overview> => {
                 conflictsWithBase: conflictsOf(merged),
                 lastCommitAt: Number(lastCommitAt) * 1000 || 0,
                 behind: Number(behind) || 0,
+                staleLinks: isMain ? [] : await staleLinksIn($, path, main, config.link),
             };
         })
     );
@@ -373,6 +374,31 @@ const readOverview = async ($: $): Promise<Overview> => {
         error: problems.length > 0 ? problems.join(' ') : undefined,
         refreshedAt: await $.clock.now(),
     };
+};
+
+// The links of a worktree that no longer fit it: still a link to the main
+// checkout's copy, while the files it depends on differ from the main
+// checkout's (its packages changed, say). cmp, not a read: a lockfile can be
+// large, and only whether it differs matters.
+const staleLinksIn = async ($: $, path: string, main: string, links: Link[]) => {
+    const stale: { path: string; files: string[] }[] = [];
+    for (const link of links) {
+        if (link.dependsOn.length === 0) continue;
+        const isLinked = (await run($, ['test', '-L', `${path}/${link.path}`])).exitCode === 0;
+        if (!isLinked) continue;
+        const files: string[] = [];
+        for (const file of link.dependsOn) {
+            // 0 the same, 1 different, 2 one of them missing: different only
+            // when one side has it.
+            const compared = await run($, ['cmp', '-s', `${main}/${file}`, `${path}/${file}`]);
+            if (compared.exitCode === 1) files.push(file);
+            if (compared.exitCode === 2 && (await exists($, `${main}/${file}`)) !== (await exists($, `${path}/${file}`))) {
+                files.push(file);
+            }
+        }
+        if (files.length > 0) stale.push({ path: link.path, files });
+    }
+    return stale;
 };
 
 // The port a checkout keeps in its `.dev-port`, if it has picked one.
@@ -750,9 +776,9 @@ const createWorktree = async ($: $, asked: string) => {
     );
     if (added.exitCode !== 0) return `Could not create it: ${added.stderr.trim()}`;
     for (const one of config.link) {
-        if (await exists($, `${repo}/${one}`)) {
-            await run($, ['mkdir', '-p', `${path}/${one}`.replace(/\/[^/]+$/, '')]);
-            await run($, ['ln', '-s', `${repo}/${one}`, `${path}/${one}`]);
+        if (await exists($, `${repo}/${one.path}`)) {
+            await run($, ['mkdir', '-p', `${path}/${one.path}`.replace(/\/[^/]+$/, '')]);
+            await run($, ['ln', '-s', `${repo}/${one.path}`, `${path}/${one.path}`]);
         }
     }
     // `git worktree add` leaves out the files git ignores, and only Claude
@@ -896,6 +922,21 @@ const archiveEmpty = async ($: $) => {
 // Removes a worktree outright, after the person said so: its server
 // stopped, its folder gone (with what isn't committed, which they were
 // told), its branch kept.
+// A link replaced by the worktree's own copy: the link removed (never what
+// it points to: `rm` without -r refuses a folder), then the config's
+// install run in the worktree. An install can take minutes.
+const installOwn = async ($: $, worktree: Worktree, link: Link) => {
+    if (!link.install) return undefined;
+    const target = `${worktree.path}/${link.path}`;
+    if ((await run($, ['test', '-L', target])).exitCode !== 0) return `${link.path} in ${worktree.branch} is not a link any more.`;
+    const removed = await run($, ['rm', target]);
+    if (removed.exitCode !== 0) return `Could not remove the link: ${removed.stderr.trim()}`;
+    const installed = await shell($, link.install, worktree.path, 15 * 60_000);
+    return installed.exitCode === 0
+        ? `${worktree.branch} has its own ${link.path} now.`
+        : `${link.path}'s link is gone, but ${link.install} failed: ${installed.stderr.trim().slice(-300)}`;
+};
+
 const removeOne = async ($: $, worktree: Worktree) => {
     await stopServer($, worktree, configOf(await read($, overview)));
     const argv = ['git', '-C', worktree.path, 'worktree', 'remove'];
@@ -1624,6 +1665,28 @@ export const register: Register = (on) => {
                                         .join(', ')}
                                 </Text>
                             )}
+                            {(worktree.staleLinks ?? []).map((stale) => {
+                                const link = config.link.find((one) => one.path === stale.path);
+                                return (
+                                    <Box key={`stale:${stale.path}`} flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+                                        <Text color="warning">
+                                            △ Its {listed(stale.files)} differ from the main checkout's, but {stale.path} is the main
+                                            checkout's
+                                        </Text>
+                                        {link?.install && !isBusy && (
+                                            <Button
+                                                key={`install:${worktree.path}:${stale.path}`}
+                                                label={`Install its own ${stale.path}`}
+                                                onPress={() =>
+                                                    here.some((one) => one.isWorking)
+                                                        ? update($, note, () => `A session is working in ${worktree.branch}: install it when it's done.`)
+                                                        : act($, worktree.path, () => installOwn($, worktree, link))
+                                                }
+                                            />
+                                        )}
+                                    </Box>
+                                );
+                            })}
                             {emptySince !== undefined && (
                                 <Text color="warning">
                                     Nothing in it · archived{' '}
