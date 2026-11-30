@@ -87,6 +87,22 @@ describe('a full config', () => {
     });
 });
 
+describe('actions', () => {
+    test('each is a name and a command', async () => {
+        const actions = [{ name: 'iPad', run: 'make ipad' }];
+        expect(parseConfig(JSON.stringify({ actions }))).toMatchObject({ config: { actions }, problems: [] });
+    });
+
+    test('one with no command, or two of one name, is refused', async () => {
+        const ipad = { name: 'iPad', run: 'make ipad' };
+        for (const actions of [[{ name: 'iPad' }], [ipad, ipad], ipad]) {
+            const { config, problems } = parseConfig(JSON.stringify({ actions }));
+            expect(config.actions).toEqual([]);
+            expect(problems.length).toBe(1);
+        }
+    });
+});
+
 describe('a config with mistakes', () => {
     test('a link reaching outside the repository, or with a wrong install, is refused', async () => {
         for (const link of [[{ path: 'node_modules', dependsOn: ['../package.json'] }], [{ path: 'node_modules', install: 7 }], [{ dependsOn: [] }]]) {

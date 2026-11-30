@@ -74,6 +74,7 @@ To tell it more, add `.claude/worktrees.json` at the root of the repository's **
     "services": [
         { "name": "Postgres", "port": 5432, "start": "docker compose up -d db", "stop": "docker compose stop db" }
     ],
+    "actions": [{ "name": "iPad", "run": "./scripts/ipad.sh" }],
     "link": [{ "path": "node_modules", "dependsOn": ["package.json", "package-lock.json"], "install": "npm ci" }],
     "checks": ["npm run typecheck", "npm test"],
     "editor": "cursor",
@@ -93,6 +94,7 @@ To tell it more, add `.claude/worktrees.json` at the root of the repository's **
 | `server.mainPort` | none: the main checkout picks a port like a worktree | The main checkout's own port. |
 | `server.portRange` | `[8100, 8199]` | Each worktree takes the first port in the range that no other worktree holds and nothing listens on, when it is created or first started, and keeps it in an untracked `.dev-port` file (added to `.git/info/exclude`), so its URL never changes. |
 | `services` | `[]` | Processes every worktree shares, each `{ "name", "port" }`, shown at the top with whether something listens on the port and from which folder. With `"start"` (run from the main checkout, in the background) it gets a start button; `"stop"` replaces sending `SIGTERM`. |
+| `actions` | `[]` | Commands of your own, each `{ "name", "run" }`, as a button on every worktree (build the app and put it on a device, say). Run in the worktree's folder through your login shell, for ten minutes at most, with the output in a log; the pane says when it is done, or how it failed. |
 | `link` | `[]` | Paths symlinked from the main checkout into each new worktree, such as `node_modules`, so it needs no install of its own. Each is a path, or `{ "path", "dependsOn", "install" }`: see [Linked folders](#linked-folders). |
 | `checks` | none: the agent looks for the project's own checks | What the Claude agent resolving a conflict runs to check its merge: a list of commands, or one sentence of instructions. |
 | `editor` | VS Code: its app's `code` on macOS, else `code` on the PATH | The command that opens a folder (and files) in your editor, run through your login shell. |

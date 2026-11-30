@@ -22,7 +22,7 @@ import {
     slug,
     withPort,
 } from './config';
-import type { Config, Link, Service } from './config';
+import type { Action, Config, Link, Service } from './config';
 
 // A pane of the repository's git worktrees, for working on several
 // branches at once, with several Claude sessions: each worktree's dev
@@ -725,6 +725,28 @@ const stopServer = async ($: $, worktree: Worktree, config: Config) => {
     return stopped.exitCode === 0
         ? `Stopped ${worktree.branch}'s server.`
         : `Could not stop it: ${stopped.stderr.trim().slice(-300)}`;
+};
+
+// One of the config's actions, waited for: how it ended is what the person
+// wants to know. Ten minutes at most, the longest a command may run.
+const runAction = async ($: $, worktree: Worktree, action: Action) => {
+    const logs = `${await stateDir($)}/logs`;
+    const log = `${logs}/${`${worktree.branch}-${slug(action.name) || 'action'}`.replaceAll('/', '-')}.log`;
+    await run($, ['mkdir', '-p', logs]);
+    await update($, note, () => `${action.name}: running on ${worktree.branch} (log: ${log})`);
+    const ended = await shell(
+        $,
+        `/bin/sh -c ${q(action.run)} > ${q(log)} 2>&1 < /dev/null`,
+        worktree.path,
+        10 * 60_000
+    );
+    if (ended.exitCode === 0) return `${action.name}: done on ${worktree.branch}.`;
+    // -1: it never started or ran out of time, which the log can't say.
+    const why =
+        ended.exitCode === -1
+            ? ended.stderr.trim()
+            : (await run($, ['tail', '-n', '8', log])).stdout.trim().slice(-300);
+    return `${action.name}: failed on ${worktree.branch} (log: ${log}). ${why}`;
 };
 
 // A shared service, started from the main checkout or stopped.
@@ -1548,6 +1570,19 @@ export const register: Register = (on) => {
                                             ↗
                                         </Button>
                                     )}
+                                    {/* None in an overview kept from before there were actions. */}
+                                    {!isBusy &&
+                                        (config.actions ?? []).map((action) => (
+                                            <Button
+                                                key={`action:${action.name}:${worktree.path}`}
+                                                plain
+                                                onPress={() =>
+                                                    act($, worktree.path, () => runAction($, worktree, action))
+                                                }
+                                            >
+                                                {action.name}
+                                            </Button>
+                                        ))}
                                     <Button
                                         key={`code:${worktree.path}`}
                                         plain

@@ -153,3 +153,22 @@ describe('a linked folder that no longer fits', () => {
         await ui.unmount();
     });
 });
+
+describe('actions', () => {
+    const { config } = parseConfig(JSON.stringify({ actions: [{ name: 'iPad', run: 'make ipad' }] }));
+    const key = `action:iPad:${worktree.path}`;
+    const shown = { repo: '/repo', base: 'main', worktrees: [worktree], overlaps: [], services: [] };
+
+    test('each is a button on the worktree', async ($, on) => {
+        const ui = await mount($, on, { ...shown, config });
+        expect(await ui.find({ type: 'Button', key, text: 'iPad' })).toBeDefined();
+        await ui.unmount();
+    });
+
+    test('a config kept from before there were actions has none', async ($, on) => {
+        const { actions, ...older } = config;
+        const ui = await mount($, on, { ...shown, config: older });
+        expect(await ui.find({ type: 'Button', key })).toBeUndefined();
+        await ui.unmount();
+    });
+});

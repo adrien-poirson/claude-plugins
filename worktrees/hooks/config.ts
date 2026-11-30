@@ -49,6 +49,15 @@ export type Link = {
     install?: string;
 };
 
+// A command of the repository's own, as a button on each worktree: build the
+// app and put it on a device, say. Run in the worktree's folder through the
+// login shell, its output in a log, with the worktree busy until it ends.
+export type Action = {
+    // The button's words.
+    name: string;
+    run: string;
+};
+
 export type Config = {
     // The branch work merges into. Undefined: the remote's default branch
     // (origin/HEAD), else the main checkout's own branch.
@@ -61,6 +70,7 @@ export type Config = {
     // Undefined: no dev server, and no server buttons.
     server?: Server;
     services: Service[];
+    actions: Action[];
     // Folders or files linked from the main checkout into a new worktree
     // (node_modules, say), so it needs no install of its own. Given as a
     // plain path, or as a Link to be told when it stops fitting.
@@ -82,12 +92,13 @@ export const defaults = (): Config => ({
     branchName: { fromIssue: '{issue}-{slug}', fromName: '{slug}' },
     worktreesDir: '.claude/worktrees',
     services: [],
+    actions: [],
     link: [],
     checks: [],
     editorName: 'VS Code',
 });
 
-const KEYS = ['baseBranch', 'branchName', 'worktreesDir', 'server', 'services', 'link', 'checks', 'editor', 'editorName'];
+const KEYS = ['baseBranch', 'branchName', 'worktreesDir', 'server', 'services', 'actions', 'link', 'checks', 'editor', 'editorName'];
 
 const isPort = (value: unknown): value is number =>
     typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536;
@@ -125,7 +136,7 @@ export const parseConfig = (text: string | undefined) => {
     for (const key of Object.keys(raw)) {
         if (!KEYS.includes(key)) problems.push(`${CONFIG_FILE}: unknown key "${key}", ignored.`);
     }
-    const { baseBranch, branchName, worktreesDir, server, services, link, checks, editor, editorName } = raw;
+    const { baseBranch, branchName, worktreesDir, server, services, actions, link, checks, editor, editorName } = raw;
 
     if (baseBranch !== undefined) {
         if (isText(baseBranch)) config.baseBranch = baseBranch.trim();
@@ -177,6 +188,16 @@ export const parseConfig = (text: string | undefined) => {
         if (Array.isArray(services) && services.every(isService)) {
             config.services = (services as Service[]).map(({ name, port, start, stop }) => ({ name, port, start, stop }));
         } else wrong('services', 'a list of { "name", "port", and optionally "start", "stop" }');
+    }
+    if (actions !== undefined) {
+        const isAction = (one: unknown) => isObject(one) && isText(one.name) && isText(one.run);
+        if (
+            Array.isArray(actions) &&
+            actions.every(isAction) &&
+            new Set((actions as Action[]).map(({ name }) => name)).size === actions.length
+        ) {
+            config.actions = (actions as Action[]).map(({ name, run }) => ({ name, run }));
+        } else wrong('actions', 'a list of { "name", "run" }, each name once');
     }
     if (link !== undefined) {
         const isLink = (one: unknown) =>
